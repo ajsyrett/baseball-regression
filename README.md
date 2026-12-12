@@ -41,3 +41,22 @@ Batting and pitching features join by MLB game ID. Existing coefficients
 caches still join through the pitching cache’s season game numbers. Regenerating
 coefficients uses the scores from the perspective of the team being modeled,
 which corrects the home-game score reversal in the original notebook.
+
+## 2024 moneyline backtests
+
+Run `python backtest_starter_correction.py` from the repository root, followed
+by `python backtest_opening_market.py`. Both use the local modeling workbook
+and [archived FanDuel moneylines](https://github.com/tanhungle/mlb-reference-data)
+in `pybaseball data/odds_flat.csv`. The starter replay also reads the original
+2024 test workbook, starting-pitcher and pitching-range caches, and the two
+original bet ledgers (`fanduel_backtest_bets.csv` and
+`neural_fanduel_backtest_bets.csv`) for its reproduction checks. It writes
+`2024_test_data_corrected.csv` in the same season folder.
+
+On 1,815 matched 2024 games, the starter-adjusted opening-line model picked
+1,055 winners (58.13%). The opening market alone picked 1,057 (58.24%).
+Risking one unit on each positive-expected-return pick produced 14 wins and
+17 losses, +0.48 units, and +1.56% ROI. The same rule lost 56.72 units on
+995 bets in the 2022–23 walk-forward tests. The archive lacks timestamps
+to establish whether the actual starters were confirmed at the opening quote.
+Game-level results are written to `pybaseball data/opening_market_predictions.csv`.

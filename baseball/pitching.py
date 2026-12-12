@@ -64,6 +64,31 @@ def pitch_logs(year, team):
 import pandas as pd
 import numpy as np
 from collections import defaultdict
+from bisect import bisect_left
+
+
+def pregame_starter_stats(starts, snapshots):
+    """Season-to-date rates for this game's starter through the preceding date."""
+    dates = sorted(snapshots)
+    rows = []
+    for day, group in starts.groupby('game_date'):
+        index = bisect_left(dates, pd.Timestamp(day))
+        if index == 0:
+            continue
+        totals = snapshots[dates[index - 1]][['IP', 'HR', 'BB', 'SO', 'HBP', 'ER', 'H']].copy()
+        totals['IP'] = totals['IP'].map(change_inning_format)
+        prior = totals.sum()
+        stats = totals.reindex(group['starting_pitcher']).copy()
+        missing = stats['IP'].isna() | (stats['IP'] <= 0)
+        stats.loc[missing] = np.tile(prior.to_numpy(), (missing.sum(), 1))
+        rows.append(pd.DataFrame({
+            'game_pk': group['game_pk'].to_numpy(),
+            'fip_starter': ((13*stats.HR + 3*stats.BB - 2*stats.SO + stats.HBP) / stats.IP).to_numpy(),
+            'era_starter': (9*stats.ER / stats.IP).to_numpy(),
+            'whip_starter': ((stats.BB + stats.H) / stats.IP).to_numpy(),
+        }))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(
+        columns=['game_pk', 'fip_starter', 'era_starter', 'whip_starter'])
 
 def rearrange_pitching_stats(original_dict):
     # Create a new dictionary with default value of an empty dataframe
@@ -219,9 +244,11 @@ def transform_pitching_logs(team, data, rolling_days = 10):
          'era_bullpen', 'whip_bullpen', 'fip_bullpen_rolling',
          'era_bullpen_rolling', 'whip_bullpen_rolling']
 
-  df4 = df3[['Game', 'game_pk'] + stats]
-
-  df4[stats] = df4[stats].shift(1)
+  bullpen_stats = [name for name in stats if 'bullpen' in name]
+  df4 = df3[['Game', 'game_pk'] + bullpen_stats].copy()
+  df4[bullpen_stats] = df4[bullpen_stats].shift(1)
+  df4 = df4.merge(pregame_starter_stats(starting_pitchers, pitching_ranges),
+                  on='game_pk', validate='one_to_one')
   df4.dropna(inplace=True)
 
   return df4
