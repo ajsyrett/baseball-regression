@@ -30,37 +30,11 @@ def woba(df, bb, ibb, h, doubles, triples, hr, ab, hbp, sf):
 ################################################################################
 ################################################################################
 
-from pybaseball import team_game_logs
-import pandas as pd
-import numpy as np
+from mlb_logs import team_batting_logs
 
-def bat_logs(year, team, rolling_days = 10):
 
-  batting_log = team_game_logs(year, team)
-
-  string_dates = batting_log['Date']\
-    .str.replace(' (1)', '')\
-    .str.replace(' (2)', '')\
-    .str.replace(' (3)', '')\
-    .str.replace('susp', '')\
-    .map(lambda x: x + f' {year}')
-
-  batting_log['Date'] = pd.to_datetime(string_dates, format='%b %d %Y')
-
-  batting_log['Home_Team'] = batting_log.apply(lambda x: team if x['Home'] == True else x['Opp'], axis=1)
-
-  batting_log['Away_Team'] = batting_log.apply(lambda x: x['Opp'] if x['Home'] == True else team, axis=1)
-
-  batting_log['Rslt'] = batting_log['Rslt']\
-                .str.split(',')\
-                .map(lambda x: x[1])\
-                .str.split('-')
-
-  batting_log['Home Score'] = batting_log.apply(lambda x: int(x['Rslt'][0]) if x['Home'] == True else int(x['Rslt'][1]), axis = 1)
-  batting_log['Away Score'] = batting_log.apply(lambda x: int(x['Rslt'][1]) if x['Home'] == True else int(x['Rslt'][0]), axis = 1)
-  batting_log['Target'] = batting_log.apply(lambda x: 1 if x['Home Score'] > x['Away Score'] else 0, axis = 1)
-
-  batting_log = batting_log.drop(['Home','Opp','Rslt'], axis=1)
+def bat_logs(year, team, rolling_days=10, *, include_game_id=False):
+  batting_log = team_batting_logs(year, team)
 
   batting_log['RPG'] = batting_log['R'].expanding().mean()
 
@@ -86,7 +60,9 @@ def bat_logs(year, team, rolling_days = 10):
 
   batting_log[stats] = batting_log[stats].shift(1)
 
-  batting_log = batting_log[['Target', 'Game', 'Date', 'Home_Team', 'Away_Team',
-                             'Home Score', 'Away Score'] + stats].dropna()
+  columns = ['Target', 'Game', 'Date', 'Home_Team', 'Away_Team', 'Home Score', 'Away Score']
+  if include_game_id:
+    columns.append('game_pk')
+  batting_log = batting_log[columns + stats].dropna()
 
   return batting_log

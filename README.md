@@ -32,10 +32,12 @@ only from a source you trust.
 
 | Notebook | Inputs and outputs |
 | --- | --- |
-| [Run variability](notebooks/run_variability.ipynb) | Fetches live team game logs through pybaseball and regenerates each season’s `coefficients.pkl`. |
+| [Run variability](notebooks/run_variability.ipynb) | Fetches regular-season schedules and scores from the MLB Stats API and regenerates each season’s `coefficients.pkl`. |
 | [Historical game logs](notebooks/historical_game_logs.ipynb) | Combines the supplied 2008–2023 season caches, excluding 2020. Set `rebuild_2023 = True` to refresh the 2023 cache using live batting logs. Exports `historical_games_rebuilt.xlsx`, an intermediate workbook. The supplied modeling workbook already contains team-record features. |
 | [Season team logs](notebooks/season_team_logs.ipynb) | Fetches batting logs and reads local pitching and coefficients caches for 2024. Regenerates `2024/team_logs.pkl` and `2024/2024_games.xlsx`. |
 
-The `baseball/` directory contains the original batting, pitching, and
-team-record helpers. The live data workflows depend on availability and
-response formats of pybaseball’s upstream sources.
+The live notebooks fetch scores and batting lines from the MLB Stats API.
+Batting and pitching features join by MLB game ID. Existing coefficients
+caches still join through the pitching cache’s season game numbers. Regenerating
+coefficients uses the scores from the perspective of the team being modeled,
+which corrects the home-game score reversal in the original notebook.
