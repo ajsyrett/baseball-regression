@@ -1,0 +1,8 @@
+jupyterlab
+matplotlib
+numpy<2
+openpyxl
+pandas<3
+pybaseball
+pytz
+scikit-learn
