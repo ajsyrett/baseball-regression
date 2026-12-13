@@ -1,15 +1,13 @@
+# Historical team-strength helpers used to prepare game-level model features.
 import pandas as pd
 from pybaseball import schedule_and_record
-
 
 teams = ['SEA', 'MIA', 'TBR', 'MIL', 'LAD', 'ARI', 'OAK', 'PHI', 'KCR', 'HOU',
          'DET', 'WSN', 'CIN', 'CHC', 'NYY', 'SDP', 'COL', 'CLE', 'TEX', 'LAA',
          'CHW', 'ATL', 'BAL', 'SFG', 'PIT', 'MIN', 'STL', 'NYM', 'TOR', 'BOS']
 
-#######################################################################################################################
-#######################################################################################################################
-
 def get_expected_wins(df, column, full_df):
+  """Estimate a team's win probability from prior runs scored and allowed this season."""
 
   temp_df = full_df.copy()
 
@@ -19,6 +17,8 @@ def get_expected_wins(df, column, full_df):
 
   temp_df = temp_df[temp_df['Date'].dt.year == season]
 
+  # Read the correct score column in each venue. The strict date cutoff excludes
+  # both games of a doubleheader from that day's pregame history.
   runs_scored = temp_df.query('Date < @date and Home_Team == @team')[['Home Score']].sum().iloc[0] + temp_df.query('Date < @date and Away_Team == @team')[['Away Score']].sum().iloc[0]
   runs_allowed = temp_df.query('Date < @date and Home_Team == @team')[['Away Score']].sum().iloc[0] + temp_df.query('Date < @date and Away_Team == @team')[['Home Score']].sum().iloc[0]
 
@@ -26,11 +26,8 @@ def get_expected_wins(df, column, full_df):
 
   return expected_wins_home
 
-#######################################################################################################################
-#######################################################################################################################
-
-
 def get_records(year, team):
+  """Return each team's pregame winning percentage in schedule order."""
 
   today = pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d")
   data = schedule_and_record(year, team)
@@ -41,6 +38,7 @@ def get_records(year, team):
     .str.replace(' (3)', '')\
     .map(lambda x: x + f' {year}')
 
+  # The source record includes the game just played. Shift it once to recover the pregame record.
   data1 = data\
     .assign(Date = pd.to_datetime(string_dates, format= "%A, %b %d %Y"))\
     .query(f'Date < "{today}"')\
@@ -53,15 +51,13 @@ def get_records(year, team):
 
   return data1
 
-#######################################################################################################################
-#######################################################################################################################
-
 # W1/L1 = (RPG1/RPG2)^a (SLG1/SLG2)^b
 # where
 # a = 0.723 (RPG1 + RPG2)^.373
 # and b = 0.977 (RPG1 + RPG2)^( -.947)
 
 def whisnant(df):
+  """Estimate home win odds from runs per game and slugging. Equal teams return 1."""
 
   RPG1 = df['RPG_home']
   RPG2 = df['RPG_away']

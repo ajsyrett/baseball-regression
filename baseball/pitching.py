@@ -1,4 +1,7 @@
+# Build pitching inputs for each team game. Bullpen history follows the team,
+# while starter history follows the individual pitcher identified for that game.
 def change_inning_format(x):
+  """Convert baseball notation to innings. For example, 5.2 means five and two thirds."""
   if round(x % 1,1) == 0.1:
     return (x - 0.1) + (1/3)
   if round(x % 1, 1) == 0.2:
@@ -6,29 +9,30 @@ def change_inning_format(x):
   return x
 
 def era(df, ip, er):
+  """Return earned runs per nine innings."""
   try:
     return (df[er] / df[ip])*9
   except ZeroDivisionError:
     return np.nan
 
 def whip(df, bb, h, ip):
+  """Return walks plus hits per inning pitched."""
   try:
     return (df[bb] + df[h]) / df[ip]
   except ZeroDivisionError:
     return np.nan
 
 def fip(df, hr, bb, k, hbp, ip):
+  """Compute the project's fielding-independent pitching score without a league constant."""
   try:
     return (13*df[hr] + 3*df[bb] - 2*df[k] + df[hbp]) / df[ip]
   except ZeroDivisionError:
     return np.nan
 
-#######################################################################################################################
-#######################################################################################################################
-
 from pybaseball import team_game_logs
 
 def pitch_logs(year, team):
+  """Parse the legacy pybaseball pitching log into home and away score columns."""
   pitching_log = team_game_logs(year, team, log_type = 'pitching')
 
   string_dates = pitching_log['Date']\
@@ -58,25 +62,26 @@ def pitch_logs(year, team):
 
   return pitching_log
 
-#######################################################################################################################
-#######################################################################################################################
-
 import pandas as pd
 import numpy as np
 from collections import defaultdict
 from bisect import bisect_left
-
 
 def pregame_starter_stats(starts, snapshots):
     """Season-to-date rates for this game's starter through the preceding date."""
     dates = sorted(snapshots)
     rows = []
     for day, group in starts.groupby('game_date'):
+        # Snapshots include that day's results. Step back to the most recent earlier date,
+        # even after a day off. Skip dates with no earlier snapshot.
         index = bisect_left(dates, pd.Timestamp(day))
         if index == 0:
             continue
         totals = snapshots[dates[index - 1]][['IP', 'HR', 'BB', 'SO', 'HBP', 'ER', 'H']].copy()
         totals['IP'] = totals['IP'].map(change_inning_format)
+
+        # For a debut or zero innings, use pooled league counts from that same snapshot.
+        # Taking ratios after pooling weights pitchers by innings.
         prior = totals.sum()
         stats = totals.reindex(group['starting_pitcher']).copy()
         missing = stats['IP'].isna() | (stats['IP'] <= 0)
@@ -91,6 +96,7 @@ def pregame_starter_stats(starts, snapshots):
         columns=['game_pk', 'fip_starter', 'era_starter', 'whip_starter'])
 
 def rearrange_pitching_stats(original_dict):
+    """Regroup daily snapshots into one history per pitcher ID."""
     # Create a new dictionary with default value of an empty dataframe
     new_dict = defaultdict(lambda: pd.DataFrame())
 
@@ -106,10 +112,8 @@ def rearrange_pitching_stats(original_dict):
 
     return new_dict
 
-################################################################################
-################################################################################
-
 def transform_pitching_logs(team, data, rolling_days = 10):
+  """Combine cached relief totals and pregame starter rates for one team's season."""
 
   try:
     df = data['pitching_logs'][team]
@@ -127,9 +131,12 @@ def transform_pitching_logs(team, data, rolling_days = 10):
   metrics = ['IP', 'H', 'R', 'ER', 'BB', 'SO', 'HR', 'HBP',
            'AB', '2B', '3B', 'IBB', 'GDP', 'SF']
 
+  # The original team pitching cache uses season game numbers. The starter table
+  # adds the MLB game ID used in later joins.
   df1 = df.merge(starting_pitchers, left_on = ['Game'], right_on = ['game'])
 
   def get_starter(row, reference_data, metrics):
+    """Look up one pitcher on one date, preserving missing values for the later row filter."""
     date = row['Date']
     starter = row['starting_pitcher']
 
@@ -137,7 +144,6 @@ def transform_pitching_logs(team, data, rolling_days = 10):
       return reference_data[date].loc[starter].loc[metrics]
     except KeyError:
       return pd.Series([np.nan]*len(metrics), index = metrics)
-
 
   new_data = df1.apply(get_starter, args = [pitching_days, metrics], axis = 1)
 
@@ -151,6 +157,7 @@ def transform_pitching_logs(team, data, rolling_days = 10):
   ##############################################################################
   ##############################################################################
 
+  # Subtract the actual starter's line from the full team line to isolate relief work.
   df2['IP_bullpen'] = df2['IP'] - df2['IP_starter']
   df2['H_bullpen'] = df2['H'] - df2['H_starter']
   df2['R_bullpen'] = df2['R'] - df2['R_starter']
@@ -195,6 +202,8 @@ def transform_pitching_logs(team, data, rolling_days = 10):
 
   df2.drop(drop_columns, axis = 1, inplace = True)
 
+  # This legacy step filters rows before the bullpen lag. Its same-day starter
+  # rates are discarded below. Pregame rates come from the earlier snapshot.
   new_data1 = df2.apply(get_starter, args = [pitching_ranges, metrics], axis = 1)
 
   new_data1.columns = [col + '_starter' for col in new_data1.columns]
@@ -246,6 +255,9 @@ def transform_pitching_logs(team, data, rolling_days = 10):
 
   bullpen_stats = [name for name in stats if 'bullpen' in name]
   df4 = df3[['Game', 'game_pk'] + bullpen_stats].copy()
+
+  # Shift only relief metrics. Shifting the starter columns would assign the
+  # previous game's pitcher to the current game.
   df4[bullpen_stats] = df4[bullpen_stats].shift(1)
   df4 = df4.merge(pregame_starter_stats(starting_pitchers, pitching_ranges),
                   on='game_pk', validate='one_to_one')
